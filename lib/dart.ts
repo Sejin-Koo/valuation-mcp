@@ -19,8 +19,28 @@ import { fetchRetry } from "./http.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
 
+// OpenDART 정기·임시 점검(status 800). 다시 불러도 같은 응답이라 재시도 안내 대신 점검 중으로 알린다(dart-mcp #21과 같은 문구).
+// 2026-12-03 00시대 실측: 감사보고서 도구가 '원본이 zip 이 아닙니다: <xml…800…>'로만 알려 에이전트가 10여 분간 되풀이 호출.
+// 공시목록·재무제표 JSON(status "800"을 code로 넘김)과 XBRL('XBRL 원본이 없습니다(시스템 점검…)' — 없다로 읽힘)도
+// DartError를 만들 때 한곳에서 바꾼다(lib/debt.ts·debt-audit.ts·xbrl.ts는 고치지 않음).
+export const DART_MAINTENANCE_MSG =
+  "OpenDART 시스템 점검 중(status 800) — 원천 서비스가 응답을 막고 있습니다. 다시 불러도 같은 응답이 오므로 점검이 끝난 뒤 다시 조회하세요. " +
+  "답변에는 '원문 미확인(OpenDART 점검 중)'으로 적고, 원문 대신 쓴 값(언론 보도 등)은 그 출처를 밝히세요.";
+const MAINT_TEXT = /<status>\s*800\s*<\/status>|시스템 점검으로 인한 서비스가 중지|OpenDART 시스템 점검 중\(status 800\)/;
+/** JSON 응답 status 또는 응답 글에서 점검(800)을 알아본다 */
+export function isDartMaintenance(statusOrText: unknown): boolean {
+  const s = String(statusOrText ?? "");
+  return s === "800" || MAINT_TEXT.test(s);
+}
+
 export class DartError extends Error {
-  constructor(message: string, readonly code?: string) { super(message); this.name = "DartError"; }
+  readonly code?: string;
+  constructor(message: string, code?: string) {
+    const maint = code === "800" || code === "MAINTENANCE" || MAINT_TEXT.test(message);
+    super(maint ? DART_MAINTENANCE_MSG : message);
+    this.name = "DartError";
+    this.code = maint ? "MAINTENANCE" : code;
+  }
 }
 
 function key(): string {
