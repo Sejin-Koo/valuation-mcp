@@ -3,15 +3,31 @@ name: Refresh listed-corps.json
 # 상장사 종목코드 ↔ DART 고유번호 대응표를 매주 갱신해 커밋한다(커밋되면 Vercel 이 자동 재배포).
 permissions:
   contents: write
+  actions: read
 
 on:
   schedule:
-    # 매주 월요일 03:17 KST (= 일요일 18:17 UTC)
-    - cron: "17 18 * * 0"
+    # 평일 03:17 KST에 확인 — 월요일에 수집, 실패하면 화~금에 다시
+    - cron: "17 18 * * 0-4"
   workflow_dispatch: {}
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.g.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/schedule-gate.mjs weekly
+
   refresh:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
