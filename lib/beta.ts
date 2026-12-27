@@ -82,6 +82,8 @@ const r6 = (v: number) => (Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : null
 export function computeBetaFromSeries(stock: DailyClose[], index: DailyClose[], base: string, periods: BetaPeriod[]): BetaResult[] {
   const { s, m, dates } = intersect(stock, index);
   const set = new Set(dates);
+  // 거래정지 기간에도 원천은 직전 종가를 날마다 준다 → 수익률 0이 회귀에 들어가 베타가 낮게 나온다(값은 외부 비교 서버와 같은 관례로 두고 알린다)
+  const halted = stock.filter(x => x.volume === 0).map(x => x.date);
   return periods.map((p) => {
     const { freq, n } = SPEC[p];
     const warnings: string[] = [];
@@ -96,6 +98,8 @@ export function computeBetaFromSeries(stock: DailyClose[], index: DailyClose[], 
     if (k < Math.max(8, Math.ceil(n / 2))) {
       return { period: p, raw: null, adjusted: null, rSquared: null, standardError: null, tStat: null, dataPoints: k, required: n, window: { from: pts[0] ?? null, to: pts[pts.length - 1] ?? null }, warnings: [...warnings, "관측치가 요구치의 절반에 못 미쳐 계산하지 않았습니다."] };
     }
+    const halt = halted.filter(d => d >= pts[0] && d <= pts[pts.length - 1]);
+    if (halt.length >= 5) warnings.push(`계산 구간에 거래량 0인 날(거래정지로 보임)이 ${halt.length}일 있습니다(${halt[0]}~${halt[halt.length - 1]}). 그 기간 수익률이 0으로 들어가 베타가 실제보다 낮게 나올 수 있습니다 — 정지 뒤 기간만 쓰거나 이 종목을 피어에서 빼는 것을 검토하십시오.`);
     const { beta, r2, se } = ols(xs, ys);
     if (Number.isFinite(r2) && r2 < 0.05) warnings.push(`결정계수 ${r6(r2)} — 시장 수익률로 설명되는 부분이 거의 없어 베타 추정이 불안정합니다.`);
     return {

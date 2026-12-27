@@ -2,7 +2,12 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-export const num = () => z.coerce.number();
+// 빈 값(null·""·공백)은 '안 준 값'이다. z.coerce.number()는 이것을 0으로 바꿔, 빈 칸이 0%·0원으로 계산됐다(2026-12-28 발견).
+export const blank = (v: unknown) => (v === null || v === undefined || (typeof v === "string" && (!v.trim() || /^(null|n\/a|-)$/i.test(v.trim()))) ? undefined : typeof v === "string" ? v.replace(/,/g, "").replace(/%$/, "").trim() : v);
+/** 선택 숫자 인자 — 빈 값은 미입력으로 본다 */
+export const num = () => z.preprocess(blank, z.coerce.number().optional());
+/** 꼭 있어야 하는 숫자(배열의 칸 등) — 빈 값이면 오류 */
+export const numReq = () => z.preprocess(v => blank(v) ?? NaN, z.coerce.number());
 export const bool = () => z.union([z.boolean(), z.enum(["true", "false"])]).transform(v => v === true || v === "true");
 export const jsonArray = <T extends z.ZodTypeAny>(item: T) =>
   z.preprocess(v => (typeof v === "string" ? JSON.parse(v) : v), z.array(item));

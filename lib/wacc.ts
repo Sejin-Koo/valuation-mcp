@@ -28,9 +28,34 @@ export interface ResolvedWacc {
   warnings: string[];
 }
 
+/** 단위를 잘못 넣은 것으로 보이는 입력 — 성립하지 않으면 오류, 의심스러우면 유의 */
+export function checkWaccUnits(a: WaccInput): string[] {
+  const w: string[] = [];
+  if (isNum(a.wacc_pct)) {
+    if (a.wacc_pct <= 0) throw new Error(`wacc_pct는 0보다 커야 합니다: ${a.wacc_pct}`);
+    if (a.wacc_pct < 1) w.push(`wacc_pct ${a.wacc_pct}를 ${a.wacc_pct}%로 읽었습니다. 소수(0.095)로 넣었다면 9.5처럼 퍼센트 숫자로 다시 주십시오.`);
+    return w;
+  }
+  const { debt_to_equity: de, debt_weight_pct: wd, tax_rate_pct: t, beta, unlevered_beta: bu } = a;
+  if (isNum(de) && de < 0) throw new Error(`debt_to_equity는 0 이상이어야 합니다: ${de}`);
+  if (isNum(de) && de > 10) w.push(`debt_to_equity ${de}를 ${de}배(${de * 100}%)로 읽었습니다. 퍼센트로 넣었다면 ${de / 100}으로 다시 주십시오.`);
+  if (isNum(wd) && (wd < 0 || wd >= 100)) throw new Error(`debt_weight_pct는 0 이상 100 미만이어야 합니다: ${wd}`);
+  if (isNum(wd) && wd > 0 && wd < 1) w.push(`debt_weight_pct ${wd}를 ${wd}%로 읽었습니다. 소수로 넣었다면 ${Math.round(wd * 10000) / 100}으로 다시 주십시오.`);
+  if (isNum(de) && isNum(wd)) w.push("debt_to_equity와 debt_weight_pct를 함께 줘서 debt_to_equity만 썼습니다.");
+  if (isNum(t) && (t < 0 || t >= 100)) throw new Error(`tax_rate_pct는 0 이상 100 미만이어야 합니다: ${t}`);
+  if (isNum(t) && t > 0 && t < 1) w.push(`tax_rate_pct ${t}를 ${t}%로 읽었습니다. 소수로 넣었다면 ${Math.round(t * 10000) / 100}으로 다시 주십시오.`);
+  for (const [k, lo, hi] of [["risk_free_pct", 0.2, 20], ["mrp_pct", 1, 20], ["cost_of_debt_pct", 0.2, 30]] as const) {
+    const v = a[k];
+    if (isNum(v) && ((v > 0 && v < lo) || v > hi)) w.push(`${k} ${v}를 ${v}%로 읽었습니다. 단위(퍼센트 숫자)가 맞는지 확인하십시오.`);
+  }
+  for (const [k, v] of [["beta", beta], ["unlevered_beta", bu]] as const) if (isNum(v) && (v <= 0 || v > 4)) w.push(`${k} ${v}는 보통 범위(0~4) 밖입니다. 값을 확인하십시오.`);
+  if (isNum(beta) && isNum(bu)) w.push("beta와 unlevered_beta를 함께 줘서 unlevered_beta를 리레버한 값을 썼습니다.");
+  return w;
+}
+
 export async function resolveWaccInputs<T extends WaccAutoInput>(a: T): Promise<{ inputs: T; provenance: Record<string, string>; rates?: RatesResult; warnings: string[] }> {
   const provenance: Record<string, string> = {};
-  const warnings: string[] = [];
+  const warnings: string[] = checkWaccUnits(a);
   const inputs = { ...a };
   const needRf = !isNum(a.wacc_pct) && !isNum(a.risk_free_pct);
   const needKd = !isNum(a.wacc_pct) && !isNum(a.cost_of_debt_pct);

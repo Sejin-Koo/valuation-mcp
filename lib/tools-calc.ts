@@ -5,7 +5,7 @@
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { num, bool, jsonArray, jsonObject, yyyymmdd, text, fail, defineTool } from "./common.js";
+import { num, numReq, bool, jsonArray, jsonObject, yyyymmdd, text, fail, defineTool } from "./common.js";
 import { RATE_KEYS, RATE_ITEMS, getRatesAsOf, type RateKey } from "./ecos.js";
 import { calculateWacc, resolveWaccInputs } from "./wacc.js";
 import { type DcfInput, calculateDcf, r2 } from "./dcf.js";
@@ -26,8 +26,8 @@ const waccShape = {
   size_premium_pct: num().optional().describe("규모 위험 프리미엄 등 가산(%). 기본 0"),
   cost_of_debt_pct: num().optional().describe("세전 타인자본비용(%) 직접 입력 — 주면 자동조회하지 않음"),
   tax_rate_pct: num().optional().describe("법인세율(%) — 지방세 포함 여부는 평가자 판단"),
-  debt_to_equity: num().optional().describe("목표 D/E(배수)"),
-  debt_weight_pct: num().optional().describe("부채비중 D/(D+E)(%)"),
+  debt_to_equity: num().optional().describe("목표 D/E(배수 — 50%면 0.5. 50을 주면 5,000%로 읽음)"),
+  debt_weight_pct: num().optional().describe("부채비중 D/(D+E)(% — 30%면 30, 0 이상 100 미만)"),
 };
 
 // valuation_get_data 응답을 그대로 옮긴 피어 행도 받는다(2026-11-10 — 객체 값이 숫자 칸으로 들어가 NaN으로 거절되던 문제).
@@ -92,7 +92,7 @@ const PeerStatsSchema = z.object({
 const DcfSchema = z.object({
         ...waccShape,
         unit: z.string().optional(), first_year: z.coerce.number().int().optional(),
-        fcf: jsonArray(num()).optional(), base_fcf: num().optional(), growth_rates_pct: jsonArray(num()).optional(),
+        fcf: jsonArray(numReq()).optional(), base_fcf: num().optional(), growth_rates_pct: jsonArray(numReq()).optional(),
         terminal_growth_pct: num().optional(), exit_multiple: num().optional(), terminal_metric: num().optional(),
         mid_year: bool().optional(),
         stub_fraction: num().optional().describe("평가기준일부터 첫해 회계연도 말까지의 연수(0~1). 비우면 valuation_date·first_year·fiscal_year_end 로 자동 계산"),
@@ -241,10 +241,10 @@ dart-mcp 의 dcf_calculate 와 같은 계산이며, 이 서버에서는 risk_fre
         if (st.fraction !== undefined) (inputs as DcfInput).stub_fraction = st.fraction;
         if (st.note) { provenance.stub_fraction = st.note; warnings.push(st.note); }
         const r = calculateDcf(inputs as DcfInput);
-        const extra = Object.keys(provenance).some(k => provenance[k].startsWith("ECOS"))
-          ? ["", "자동조회한 입력:", ...Object.entries(provenance).filter(([, v]) => v.startsWith("ECOS")).map(([k, v]) => `- ${k}: ${v}`), ...warnings.map(w => `- ${w}`)]
-          : [];
-        return { ...text(r.text + (extra.length ? "\n" + extra.join("\n") : "")), structuredContent: { ...r.structured, 입력출처: provenance } as unknown as Record<string, unknown> };
+        // 금리를 자동조회했을 때만 유의를 붙여, 직접 입력한 경우의 단위 경고·할인 시점 안내가 글에 빠졌다(2026-12-28)
+        const auto = Object.entries(provenance).filter(([, v]) => v.startsWith("ECOS")).map(([k, v]) => `- ${k}: ${v}`);
+        const extra = [...(auto.length ? ["", "자동조회한 입력:", ...auto] : []), ...(warnings.length ? ["", "유의:", ...warnings.map(w => `- ${w}`)] : [])];
+        return { ...text(r.text + (extra.length ? "\n" + extra.join("\n") : "")), structuredContent: { ...r.structured, 입력출처: provenance, 유의: warnings } as unknown as Record<string, unknown> };
       } catch (e) { return fail(e); }
     },
   );

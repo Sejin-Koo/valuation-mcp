@@ -1,7 +1,7 @@
 /** 시세·공시 조회 도구 — beta_regression, naver_market_snapshot, dart_business_section */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { num, jsonArray, yyyymmdd, text, fail, defineTool } from "./common.js";
+import { num, jsonArray, yyyymmdd, text, fail, defineTool, blank } from "./common.js";
 import { computeBeta, BETA_PERIODS, type BetaPeriod } from "./beta.js";
 import { getMarketSnapshot } from "./naver.js";
 import { resolveCorp, findAnnualReports, downloadDocumentWithInfo, extractBusinessSection, DartError } from "./dart.js";
@@ -25,8 +25,8 @@ const SectionSchema = z.object({
   rcept_no: z.string().regex(/^\d{14}$/).optional().describe("접수번호를 알면 직접 지정(year 대신)"),
   subsections: jsonArray(z.union([z.coerce.number().int(), z.string()])).optional()
     .describe("하위 항목만 받기 — 번호(1~7) 또는 제목 일부(예: '매출', '기타 참고사항'). 생략하면 장 전체"),
-  max_chars: num().int().min(0).max(200000).optional().describe("한 번에 돌려줄 최대 글자수. 기본 30000, 0이면 상한 없이 전체(최대 200000)"),
-  part: num().int().min(1).optional().describe("max_chars 로 잘렸을 때 이어 받을 쪽 번호(1부터)"),
+  max_chars: z.preprocess(blank, z.coerce.number().int().min(0).max(200000).optional()).describe("한 번에 돌려줄 최대 글자수. 기본 30000, 0이면 상한 없이 전체(최대 200000)"),
+  part: z.preprocess(blank, z.coerce.number().int().min(1).optional()).describe("max_chars 로 잘렸을 때 이어 받을 쪽 번호(1부터)"),
 });
 
 export function registerMarketTools(server: McpServer): void {

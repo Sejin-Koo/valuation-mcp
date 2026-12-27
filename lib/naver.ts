@@ -30,7 +30,7 @@ async function getText(url: string): Promise<string> {
   }
 }
 
-export interface DailyClose { date: string; close: number }
+export interface DailyClose { date: string; close: number; /** 거래량 — 0이면 거래정지일(종가는 직전 값이 그대로 온다) */ volume?: number }
 
 /** 일별 수정종가. symbol 은 종목코드 6자리 또는 "KOSPI"/"KOSDAQ". */
 export async function getDailyCloses(symbol: string, from: string, to: string): Promise<DailyClose[]> {
@@ -38,10 +38,10 @@ export async function getDailyCloses(symbol: string, from: string, to: string): 
   const body = await getText(url);
   const out: DailyClose[] = [];
   for (const line of body.split("\n")) {
-    const m = line.match(/^\s*\["(\d{8})",\s*([-\d.]+),\s*([-\d.]+),\s*([-\d.]+),\s*([-\d.]+)/);
+    const m = line.match(/^\s*\["(\d{8})",\s*([-\d.]+),\s*([-\d.]+),\s*([-\d.]+),\s*([-\d.]+)(?:,\s*([\d.]+))?/);
     if (!m) continue;
     const close = Number(m[5]);
-    if (Number.isFinite(close) && close > 0) out.push({ date: m[1], close });
+    if (Number.isFinite(close) && close > 0) out.push({ date: m[1], close, ...(m[6] !== undefined ? { volume: Number(m[6]) } : {}) });
   }
   return out;
 }
