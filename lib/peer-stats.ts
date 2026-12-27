@@ -135,7 +135,7 @@ const round = (v: number | null, d = 4) => (v === null || !Number.isFinite(v) ? 
 
 function evOf(r: PeerRow): number | null {
   if (isNum(r.enterpriseValue)) return r.enterpriseValue;
-  if (!isNum(r.marketCap) || !isNum(r.ibd) || !isNum(r.cash)) return null;
+  if (!isNum(r.marketCap) || r.marketCap <= 0 || !isNum(r.ibd) || !isNum(r.cash)) return null;
   const sd = isNum(r.shortTermDeposits) ? r.shortTermDeposits : 0;
   const nci = isNum(r.nci) ? r.nci : 0;
   return r.marketCap + (r.ibd - r.cash - sd) + nci;
@@ -171,14 +171,14 @@ function compute(metric: MetricKey, r: PeerRow, opt: PeerStatsOptions): { value?
       return { value: ev / (base.value as number), note: base.note };
     }
     case "per": {
-      if (!isNum(r.marketCap)) return { reason: "시가총액 결측" };
+      if (!isNum(r.marketCap) || r.marketCap <= 0) return { reason: "시가총액 결측" };
       const ni = flow(r, r.netIncomeParent, opt);
       if (ni.reason) return ni;
       if ((ni.value as number) <= 0) return { reason: "지배순이익 ≤ 0" };
       return { value: r.marketCap / (ni.value as number), note: ni.note };
     }
     case "pbr": {
-      if (!isNum(r.marketCap)) return { reason: "시가총액 결측" };
+      if (!isNum(r.marketCap) || r.marketCap <= 0) return { reason: "시가총액 결측" };
       if (!isNum(r.equityParent)) return { reason: "지배자본 결측" };
       if (r.equityParent <= 0) return { reason: "지배자본 ≤ 0(자본잠식)" };
       return { value: r.marketCap / r.equityParent };
@@ -226,6 +226,22 @@ export function peerStatistics(rows: PeerRow[], opt: PeerStatsOptions = {}) {
   const reports = Array.from(new Set(uniq.map(r => r.report).filter(Boolean)));
   if (reports.length > 1) globalWarnings.push(`근거 보고서가 섞여 있습니다(${reports.join(" / ")}). 시점·기간이 다른 값이 한 분포에 들어갔을 수 있습니다.`);
   for (const r of uniq) for (const n of r.dataNotes ?? []) globalWarnings.push(`${r.name ?? r.code}(${r.code}) 원천 데이터 확인 필요: ${n}`);
+  // 빈 칸을 0으로 본 계산은 숨기지 않는다
+  const who = (f: (r: PeerRow) => boolean) => uniq.filter(f).map(r => r.name ?? r.code);
+  const calcEv = (r: PeerRow) => !isNum(r.enterpriseValue) && isNum(r.marketCap) && isNum(r.ibd) && isNum(r.cash);
+  if (metrics.some(m => m.startsWith("ev_"))) {
+    const noNci = who(r => calcEv(r) && !isNum(r.nci)), noSd = who(r => calcEv(r) && !isNum(r.shortTermDeposits));
+    if (noNci.length) globalWarnings.push(`비지배지분(nci)이 비어 있어 0으로 계산한 피어 ${noNci.length}개: ${noNci.join(", ")}. 종속회사 지분이 큰 회사면 EV가 낮게 나옵니다.`);
+    if (noSd.length) globalWarnings.push(`단기금융상품(shortTermDeposits)이 비어 있어 0으로 계산한 피어 ${noSd.length}개: ${noSd.join(", ")}. 단기금융상품이 있으면 EV가 높게 나옵니다.`);
+  }
+  if (metrics.some(m => m.startsWith("ev_") || m === "per")) {
+    const noM = who(r => !isNum(r.incomeMonths) && (isNum(r.revenue) || isNum(r.operatingIncome) || isNum(r.netIncomeParent)));
+    if (noM.length) globalWarnings.push(`손익 누적 개월수(incomeMonths)가 비어 있어 12개월로 본 피어 ${noM.length}개: ${noM.join(", ")}. 분기·반기 누적값이면 멀티플이 부풀려집니다.`);
+  }
+  if (opt.debt_definition === "ibd_ex_lease" && metrics.includes("unlevered_beta")) {
+    const noL = who(r => isNum(r.ibd) && !isNum(r.lease));
+    if (noL.length) globalWarnings.push(`리스부채(lease)가 비어 있어 빼지 못한 피어 ${noL.length}개: ${noL.join(", ")}.`);
+  }
   globalWarnings.push("피어가 현재(또는 기준일) 상장사로만 구성되면 상장폐지 기업이 빠져 멀티플이 높게 나올 수 있습니다(생존편향).");
 
   const summaries: MetricSummary[] = metrics.map((metric) => {

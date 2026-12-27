@@ -144,6 +144,12 @@ export async function getEbitdaInputs(input: { stock_code?: string; corp_code?: 
   const rev = sumNullable(parts, p => p.flows.revenue?.value ?? null);
   const ni = sumNullable(parts, p => p.flows.netIncomeParent?.value ?? null);
   for (const p of parts) for (const n of p.da?.notes ?? []) warnings.push(`[${p.label}] ${n}`);
+  // 기간마다 사용권자산 상각이 들어간 정도가 다르면(보통 분기·반기 주석에 금액이 없음) TTM 은 연간 금액으로 어림한 값이다
+  if (parts.length === 3 && parts.every(p => p.da)) {
+    const rou = parts.map(p => ((p.da!.total ?? 0) - (p.da!.totalExclRightOfUse ?? p.da!.total ?? 0)));
+    if (rou[0] > 0 && rou[1] === 0 && rou[2] === 0) warnings.push(`사용권자산 상각 ${rou[0].toLocaleString("ko-KR")}은 직전 사업연도에서만 확인됐습니다. 당기·전년 동기 누적에는 금액이 없어, TTM 감가상각비에는 직전 사업연도 금액이 그대로 들어 있습니다(최근 증감은 반영되지 않음).`);
+    else if (rou.some(v => v > 0) && !rou.every(v => v > 0)) warnings.push(`사용권자산 상각이 일부 기간에만 들어 있습니다(직전 사업연도 ${rou[0].toLocaleString("ko-KR")}, 당기 누적 ${rou[1].toLocaleString("ko-KR")}, 전년 동기 ${rou[2].toLocaleString("ko-KR")}). TTM 감가상각비가 한쪽으로 치우칠 수 있으니 사용권자산을 뺀 값과 함께 보십시오.`);
+  }
   if (oi === null) warnings.push("영업이익 태그(OperatingIncomeLoss)를 찾지 못한 기간이 있습니다.");
   if (rev === null) warnings.push("매출 태그를 찾지 못한 기간이 있습니다(업종별 매출 계정명이 다를 수 있음).");
 
