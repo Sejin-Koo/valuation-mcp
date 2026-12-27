@@ -76,6 +76,27 @@ function sumNullable(parts: PartResult[], f: (p: PartResult) => number | null): 
   return s;
 }
 
+/**
+ * TTM(직전 연간 + 당기 누적 − 전년 동기 누적)의 세 기간에서 사용권자산 상각이 같은 방식으로 잡혔는지 본다.
+ * 감가상각비 줄에 '포함'된 회사는 금액 태그가 빠진 기간이 있어도 합계는 맞고 '사용권자산 제외' 값만 틀린다
+ * (2026-12-28 실측 LG생활건강 — 전년 동기 431억원이 안 빠져 제외 값이 1,317억원으로 나옴, 실제 1,749억원).
+ * '별도 가산'한 회사는 빠진 기간만큼 합계가 어긋난다(실측 DMS — 연간 금액만 들어감).
+ */
+export function checkRouAcrossParts(parts: { label: string; components: { item: string; value: number; treatment: string }[] | null }[]): { exclUsable: boolean; warning: string | null } {
+  if (parts.length !== 3 || parts.some(p => !p.components)) return { exclUsable: true, warning: null };
+  const rou = parts.map(p => p.components!.find(c => c.item.startsWith("사용권자산")) ?? null);
+  const has = rou.filter(Boolean), miss = parts.filter((_, i) => !rou[i]).map(p => p.label);
+  if (!has.length || !miss.length) return { exclUsable: true, warning: null };
+  const known = parts.flatMap((p, i) => rou[i] ? [`${p.label} ${rou[i]!.value.toLocaleString("ko-KR")}`] : []).join(", ");
+  if (has.some(c => c!.treatment === "별도 가산")) {
+    const only = miss.length === 2 && !!rou[0];
+    return { exclUsable: true, warning: only
+      ? `사용권자산 상각은 직전 사업연도(${rou[0]!.value.toLocaleString("ko-KR")})에서만 확인됐습니다. 당기·전년 동기 누적에는 금액이 없어, TTM 감가상각비에는 직전 사업연도 금액이 그대로 들어 있습니다(최근 증감은 반영되지 않음).`
+      : `사용권자산 상각을 따로 더했는데 ${miss.join("·")}에는 금액이 없습니다(확인된 기간: ${known}). TTM 감가상각비가 그만큼 한쪽으로 치우칩니다 — 그 기간 보고서 주석에서 금액을 확인하십시오.` };
+  }
+  return { exclUsable: false, warning: `사용권자산 상각은 감가상각비 줄에 포함돼 있어 TTM 감가상각비 합계는 맞습니다. 다만 ${miss.join("·")}의 사용권자산 금액이 없어(확인된 기간: ${known}) '사용권자산 상각 제외' 감가상각비는 계산하지 않았습니다. 필요하면 그 기간 보고서를 기준으로 이 도구를 basis=latest로 불러 금액을 확인하십시오.` };
+}
+
 export async function getEbitdaInputs(input: { stock_code?: string; corp_code?: string; valuation_date?: string; year?: string; basis?: Basis; deadline: number }): Promise<EbitdaResult> {
   const corp = resolveCorp({ stock_code: input.stock_code, corp_code: input.corp_code });
   const warnings: string[] = [];
@@ -139,17 +160,13 @@ export async function getEbitdaInputs(input: { stock_code?: string; corp_code?: 
   }
 
   const daTotal = sumNullable(parts, p => p.da?.total ?? null);
-  const daExcl = sumNullable(parts, p => p.da?.totalExclRightOfUse ?? null);
+  const rouGap = checkRouAcrossParts(parts.map(p => ({ label: p.label, components: p.da?.components ?? null })));
+  const daExcl = rouGap.exclUsable ? sumNullable(parts, p => p.da?.totalExclRightOfUse ?? null) : null;
   const oi = sumNullable(parts, p => p.flows.operatingIncome?.value ?? null);
   const rev = sumNullable(parts, p => p.flows.revenue?.value ?? null);
   const ni = sumNullable(parts, p => p.flows.netIncomeParent?.value ?? null);
   for (const p of parts) for (const n of p.da?.notes ?? []) warnings.push(`[${p.label}] ${n}`);
-  // 기간마다 사용권자산 상각이 들어간 정도가 다르면(보통 분기·반기 주석에 금액이 없음) TTM 은 연간 금액으로 어림한 값이다
-  if (parts.length === 3 && parts.every(p => p.da)) {
-    const rou = parts.map(p => ((p.da!.total ?? 0) - (p.da!.totalExclRightOfUse ?? p.da!.total ?? 0)));
-    if (rou[0] > 0 && rou[1] === 0 && rou[2] === 0) warnings.push(`사용권자산 상각 ${rou[0].toLocaleString("ko-KR")}은 직전 사업연도에서만 확인됐습니다. 당기·전년 동기 누적에는 금액이 없어, TTM 감가상각비에는 직전 사업연도 금액이 그대로 들어 있습니다(최근 증감은 반영되지 않음).`);
-    else if (rou.some(v => v > 0) && !rou.every(v => v > 0)) warnings.push(`사용권자산 상각이 일부 기간에만 들어 있습니다(직전 사업연도 ${rou[0].toLocaleString("ko-KR")}, 당기 누적 ${rou[1].toLocaleString("ko-KR")}, 전년 동기 ${rou[2].toLocaleString("ko-KR")}). TTM 감가상각비가 한쪽으로 치우칠 수 있으니 사용권자산을 뺀 값과 함께 보십시오.`);
-  }
+  if (rouGap.warning) warnings.push(rouGap.warning);
   if (oi === null) warnings.push("영업이익 태그(OperatingIncomeLoss)를 찾지 못한 기간이 있습니다.");
   if (rev === null) warnings.push("매출 태그를 찾지 못한 기간이 있습니다(업종별 매출 계정명이 다를 수 있음).");
 
