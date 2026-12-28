@@ -10,6 +10,7 @@ import { extractStatement, tableGrid, cleanName, keyName, parseAmount, type Stat
 import { noteTables, priorYearTable, labels, auditReportsUntil, auditOpinion, debtFromAuditXml, type NoteTable, type AuditReport } from "./debt-audit.js";
 import { DartError, resolveCorp, downloadDocument } from "./dart.js";
 import { summarize, near, type VerifyItem, type Verification } from "./verify.js";
+import { fetchRetry } from "./http.js";
 
 export interface YearFin {
   period: "당기" | "전기";
@@ -309,12 +310,40 @@ export interface AuditFinResult {
   verification: Verification;
 }
 
+/** 감사보고서가 없을 때 이유를 가려 알린다(NO_REPORT — 도구는 오류가 아닌 정상 응답으로 돌려준다, lib/common.ts fail).
+ * (2026-12-28: DART 에 회사 등록만 있고 공시가 한 건도 없는 소규모 비상장사에 '정기보고서 회사는 다른 도구를 쓰라'는 오류를 줘
+ *  원인이 잘못 안내되고, 정상적인 '없음'이 조회 실패로 쌓였다) */
+export interface FilingPresence { periodic: string | null; audit: string | null; any: string | null }
+
+/** 감사보고서가 조회 구간에 없을 때 이유를 가른다 — 정기보고서 제출사인지, 예전 감사보고서만 있는지, 공시가 아예 없는지. 값은 가장 최근 '보고서명(접수일)' */
+async function filingPresence(corp_code: string, until: string): Promise<FilingPresence> {
+  const last = async (ty: string): Promise<string | null> => {
+    const res = await fetchRetry(`https://opendart.fss.or.kr/api/list.json?crtfc_key=${process.env.DART_API_KEY}&corp_code=${corp_code}&bgn_de=19990101&end_de=${until}${ty ? `&pblntf_ty=${ty}` : ""}&page_no=1&page_count=1`);
+    if (!res.ok) throw new DartError(`DART 공시목록 HTTP ${res.status}`);
+    const d: any = await res.json();
+    if (d.status === "013") return null;
+    if (d.status !== "000") throw new DartError(`DART 공시목록 오류 ${d.status}: ${String(d.message ?? "").slice(0, 100)}`, d.status);
+    const r = d.list?.[0];
+    return r ? `${String(r.report_nm).trim()}(${r.rcept_dt} 접수)` : null;
+  };
+  const [periodic, audit, any] = await Promise.all([last("A"), last("F"), last("")]);
+  return { periodic, audit, any };
+}
+
+export function noAuditReportText(name: string | null, corp_code: string, until: string, p: FilingPresence): string {
+  const head = `조회 결과 없음 — ${name ?? "이 회사"}(${corp_code})는 ${Number(until.slice(0, 4)) - 2}-01-01~${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}에 접수된 감사보고서가 없습니다.`;
+  if (p.periodic) return `${head} 정기보고서를 내는(또는 냈던) 회사입니다(가장 최근: ${p.periodic}). 감사보고서는 정기보고서에 첨부되므로 dart_ebitda_inputs·valuation_get_data 를 쓰십시오.`;
+  if (p.audit) return `${head} 그 전에 낸 외부감사 관련 공시는 있습니다(가장 최근: ${p.audit}). 그때 자료가 필요하면 valuation_date 를 그 접수일로 넣어 다시 부르고, 최근 실적처럼 쓰지 마십시오.`;
+  if (p.any) return `${head} 정기보고서·감사보고서는 1999년 이후 한 건도 없고 다른 공시만 있습니다(가장 최근: ${p.any}). DART 로는 재무 수치를 확인할 수 없습니다.`;
+  return `${head} 정기보고서를 포함해 1999년 이후 DART 공시가 한 건도 없습니다(회사 등록만 있음). 외부감사 대상이 아닌 회사로 보이며 DART 로는 재무 수치를 확인할 수 없습니다. dart_ebitda_inputs·valuation_get_data·dart_interest_bearing_debt 도 자료가 없으니 부르지 말고, 회사 발표나 신용평가사 자료 등 다른 출처를 쓰면 출처를 밝히십시오.`;
+}
+
 /** 기준일까지 접수된 최신 감사보고서(연결 우선)와, 3개 연도가 필요하면 그 전 해 감사보고서로 연도별 재무를 낸다 */
 export async function getAuditFinancials(input: { stock_code?: string; corp_code?: string; valuation_date: string; years?: number }): Promise<AuditFinResult> {
   const corp = resolveCorp({ stock_code: input.stock_code, corp_code: input.corp_code });
   const until = input.valuation_date.replace(/-/g, "");
   const reps = await auditReportsUntil(corp.corp_code, until);
-  if (!reps.length) throw new DartError(`${until} 까지 접수된 감사보고서 공시가 없습니다. 사업·반기·분기보고서를 내는 회사는 감사보고서가 정기보고서에 첨부되므로 dart_ebitda_inputs·valuation_get_data 를 쓰십시오.`, "NO_REPORT");
+  if (!reps.length) throw new DartError(noAuditReportText(corp.corp_name ?? null, corp.corp_code, until, await filingPresence(corp.corp_code, until)), "NO_REPORT");
   const latest = reps[0];
   const sameKind = reps.filter(r => r.consolidated === latest.consolidated);
   const prevRep: AuditReport | undefined = (input.years ?? 3) >= 3 ? sameKind.find(r => r.periodEnd < latest.periodEnd) : undefined;

@@ -5,7 +5,7 @@ import { registerEbitdaTools } from "./tools-ebitda.js";
 import { registerDebtTools } from "./tools-debt.js";
 import { registerAuditTools } from "./tools-audit.js";
 
-export const SERVER_VERSION = "1.4.1";
+export const SERVER_VERSION = "1.4.2";
 
 export function buildServer(): McpServer {
   const server = new McpServer(
