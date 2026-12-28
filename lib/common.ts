@@ -16,7 +16,12 @@ export const jsonObject = <T extends z.ZodTypeAny>(shape: T) =>
 export const yyyymmdd = () => z.string().regex(/^\d{4}-?\d{2}-?\d{2}$/, "YYYYMMDD 또는 YYYY-MM-DD");
 
 export const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-export const fail = (e: unknown) => ({ content: [{ type: "text" as const, text: `오류: ${(e as Error).message}` }], isError: true });
+/** 오류 응답. 단 공시가 없는 것(NO_REPORT)은 조회 실패가 아니라 조회 결과이므로 오류 표시 없이 '조회 결과 없음'으로 돌려준다(2026-12-28) */
+export const fail = (e: unknown) => {
+  const m = (e as Error).message;
+  if ((e as { code?: string }).code === "NO_REPORT") return { ...text(/^조회 결과 없음/.test(m) ? m : `조회 결과 없음 — ${m}`), structuredContent: { found: false, message: m } };
+  return { content: [{ type: "text" as const, text: `오류: ${m}` }], isError: true };
+};
 
 
 /**

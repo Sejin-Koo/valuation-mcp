@@ -69,7 +69,7 @@ const sec2 = await call("dart_business_section", { stock_code: "035510", year: "
 if (sec2.isError) console.log("SEC2", sec2.content?.[0]?.text?.slice(0, 400));
 expect(!sec2.isError && sec2.structuredContent?.parts > 1 && sec2.structuredContent?.part === 2, "사업의 내용 — 쪽 나눠 받기");
 const sec3 = await call("dart_business_section", { stock_code: "035510", year: "2031" });
-expect(!!sec3.isError, "없는 결산연도 → 오류 안내");
+expect(!sec3.isError && /^조회 결과 없음/.test(sec3.content[0].text), "없는 결산연도 → 조회 결과 없음 안내");
 
 srv.close();
 console.log(`\nfailures=${failures}`);
