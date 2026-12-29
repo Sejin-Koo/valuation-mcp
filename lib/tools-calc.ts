@@ -225,11 +225,11 @@ items 를 비우면 국고채 3·5·10년 + 회사채 AA-·BBB- 를 반환합니
     {
       title: "DCF 계산",
       description: `현금흐름할인법(DCF) 계산기. 추정 잉여현금흐름(FCF)과 할인율·영구성장률 등 가정을 받아 기업가치·주주가치·주당가치와 민감도 표를 계산한다.
-dart-mcp 의 dcf_calculate 와 같은 계산이며, 이 서버에서는 risk_free_pct·cost_of_debt_pct 를 비우고 valuation_date + rf_tenor(+ credit_rating)를 주면 ECOS 금리를 자동으로 채운다.
+이 서버에서는 risk_free_pct·cost_of_debt_pct 를 비우고 valuation_date + rf_tenor(+ credit_rating)를 주면 ECOS 금리를 자동으로 채운다.
 비율은 퍼센트 숫자(9.5 = 9.5%). FCF는 fcf(연도별 값 배열) 또는 base_fcf + growth_rates_pct 중 하나로 준다.
 할인율은 wacc_pct를 직접 주거나, risk_free_pct·mrp_pct·beta(또는 unlevered_beta)·cost_of_debt_pct·tax_rate_pct·debt_to_equity(또는 debt_weight_pct)로 계산하게 한다.
 잔존가치는 terminal_growth_pct(영구성장) 또는 exit_multiple + terminal_metric으로 준다.
-할인 시점: valuation_date 와 first_year(첫 추정 회계연도)를 함께 주면 평가기준일부터 첫해 말까지의 잔여기간(stub)으로 첫해를 할인하고 이후 해와 잔존가치도 그만큼 당겨 할인한다(연중 평가에서 1년차 말 관행을 쓰면 과다 할인). 이때 fcf[0]은 잔여기간의 현금흐름이어야 하며, 연간 추정치를 넣었다면 stub_prorate=true 로 잔여기간 비율만 반영한다. 두 값이 없으면 1년차 말(또는 mid_year) 관행.
+할인 시점: valuation_date 와 first_year(첫 추정 회계연도)를 함께 주면 평가기준일부터 첫해 말까지의 잔여기간(stub)으로 첫해를 할인하고 이후 해와 잔존가치도 그만큼 당겨 할인한다(연중 평가에서 1년차 말 관행을 쓰면 과다 할인). 이때 fcf[0]은 잔여기간의 현금흐름이어야 하며, 연간 추정치를 넣었다면 stub_prorate=true 로 잔여기간 비율만 반영한다. 두 값이 없으면 1년차 말(또는 mid_year) 관행. mid_year=true면 영구성장 잔존가치도 마지막 해 현금흐름과 같은 시점(기간 중간)으로 할인해 엑셀 평가 모델과 같은 산식이 된다(배수 잔존가치는 마지막 해 말).
 결과에는 쓰인 가정이 모두 들어 있으므로, 답변에 가정을 밝히고 다른 가정이 필요하면 다시 계산하겠다고 안내한다.`,
       annotations: { readOnlyHint: true, idempotentHint: true },
     },

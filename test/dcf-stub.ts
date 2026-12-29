@@ -10,7 +10,7 @@ function ref(fcf: number[], w: number, g: number, stub: number, mid: boolean) {
   let pv = 0;
   fcf.forEach((v, i) => { const t = i === 0 ? (mid ? stub / 2 : stub) : (mid ? stub + i - 0.5 : stub + i); pv += v / Math.pow(1 + w, t); });
   const tv = fcf[fcf.length - 1] * (1 + g) / (w - g);
-  return pv + tv / Math.pow(1 + w, stub + fcf.length - 1);
+  return pv + tv / Math.pow(1 + w, stub + fcf.length - 1 - (mid ? 0.5 : 0)); // 기간 중간 할인이면 영구가치도 마지막 해와 같은 시점
 }
 const fcf = [465, 1327, 1807, 2196, 2518];
 for (const mid of [false, true]) {
@@ -43,6 +43,15 @@ ok("stub 범위 오류", threw2);
 {
   const x = stubFromDates("2026-09-30", 2026), y = stubFromDates("20260930", 2026);
   ok("하이픈 날짜 stub", x.fraction !== undefined && x.fraction === y.fraction && x.fraction > 0.24 && x.fraction < 0.26, String(x.fraction));
+}
+// 기간 중간 할인: 영구성장 잔존가치는 마지막 해 할인계수, 배수 잔존가치는 마지막 해 말(엑셀 평가 모델과 같은 산식 — 1.4.3)
+{
+  const g = calculateDcf({ fcf: [100, 110, 120], wacc_pct: 10, terminal_growth_pct: 2, mid_year: true }).structured;
+  const e = 100 / 1.1 ** 0.5 + 110 / 1.1 ** 1.5 + (120 + 120 * 1.02 / 0.08) / 1.1 ** 2.5;
+  ok("mid_year 고든 = 마지막 해 할인계수", near(g.결과.기업가치, e), `${g.결과.기업가치} vs ${e.toFixed(2)}`);
+  const m = calculateDcf({ fcf: [100, 110, 120], wacc_pct: 10, exit_multiple: 7, terminal_metric: 200, mid_year: true }).structured;
+  const em = 100 / 1.1 ** 0.5 + 110 / 1.1 ** 1.5 + 120 / 1.1 ** 2.5 + 1400 / 1.1 ** 3;
+  ok("mid_year 배수 = N년 말", near(m.결과.기업가치, em), `${m.결과.기업가치} vs ${em.toFixed(2)}`);
 }
 console.log(`pass=${pass} fail=${fail}`);
 if (fail) process.exit(1);

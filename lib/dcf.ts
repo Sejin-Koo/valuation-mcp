@@ -110,8 +110,11 @@ function valueOnce(fcf: number[], wacc: number, tv: Tv, midYear: boolean, stub: 
   } else {
     tvValue = tv.multiple * tv.metric;
   }
-  const pvTv = tvValue / Math.pow(1 + wacc, stub === null ? n : stub + n - 1);
-  return { rows, pvSum, tvValue, pvTv, ev: pvSum + pvTv };
+  // 잔존가치 할인 시점: 영구성장(고든)은 마지막 해 현금흐름과 같은 시점(기간 중간 할인이면 N-0.5), 배수는 마지막 해 말.
+  // 1.4.3 전에는 mid_year여도 N년 말로 할인해 엑셀 평가 모델(마지막 해 할인계수)보다 낮게 나왔다.
+  const tTv = tv.kind === "gordon" ? rows[n - 1].t : (stub === null ? n : stub + n - 1);
+  const pvTv = tvValue / Math.pow(1 + wacc, tTv);
+  return { rows, pvSum, tvValue, tTv, pvTv, ev: pvSum + pvTv };
 }
 
 export function calculateDcf(a: DcfInput) {
@@ -189,8 +192,8 @@ export function calculateDcf(a: DcfInput) {
       FCF산출: how, 추정연수: fcf.length, 할인율: detail as WaccDetail & Record<string, unknown>,
       잔존가치: tv.kind === "gordon" ? { 방식: "영구성장(고든)", 영구성장률_pct: r2(tv.g * 100) } : { 방식: "배수", 배수: tv.multiple, 지표값: tv.metric },
       할인관행: stub === null
-        ? (mid ? "연중 현금흐름(t-0.5), 잔존가치는 N년 말" : "연말 현금흐름(t), 잔존가치는 N년 말")
-        : `평가기준일 기준 — 첫해 잔여기간 ${r4(stub)}년${a.stub_prorate ? "(첫해 FCF를 그 비율만큼 반영)" : ""}, ${mid ? "각 기간 가운데" : "각 기간 말"} 할인, 잔존가치는 ${r4(stub + fcf.length - 1)}년 시점`,
+        ? (mid ? (tv.kind === "gordon" ? "연중 현금흐름(t-0.5), 잔존가치는 마지막 해 현금흐름과 같은 시점(N-0.5)" : "연중 현금흐름(t-0.5), 잔존가치(배수)는 N년 말") : "연말 현금흐름(t), 잔존가치는 N년 말")
+        : `평가기준일 기준 — 첫해 잔여기간 ${r4(stub)}년${a.stub_prorate ? "(첫해 FCF를 그 비율만큼 반영)" : ""}, ${mid ? "각 기간 가운데" : "각 기간 말"} 할인, 잔존가치는 ${r4(base.tTv)}년 시점`,
       순차입금: nd, 비지배지분: nci, 비영업자산: noa, 주식수: isNum(a.shares_outstanding) ? a.shares_outstanding : null,
     },
     연도별: table,
